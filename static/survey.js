@@ -17,6 +17,8 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
+  slow_fringe_limit:"Slow fringe cycle limit (cycles/unit)", grid_step:"Orientation grid step (degrees)",
+  orange_angle:"Signed orange normal angle (degrees)", blue_angle:"Signed blue normal angle (degrees)",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#1a2632,#315856,#769071,#d2bd83,#fcf0ca)",
@@ -290,6 +292,8 @@ function updateFields() {
     "tab-row":"Mark both ends of an original tab sample row.",
     "paper-ledger":"Mark two corners of the original mat stock patch.",
     "paper-repeat":"Choose a saved paper patch or mark another area.",
+    "proofing-station":"Ruler dots and the main field are read automatically; tune the search grid or sign explicit angles in advanced options.",
+    "proof-receipt":"Choose the original proofing sheet first, then the separately photographed re-press as the second capture.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
@@ -304,6 +308,8 @@ function updateFields() {
     "tab-row":{points:[[116,161],[355,161]],row:161},
     "paper-ledger":{points:[[286,67],[398,97]]},
     "paper-repeat":{points:[[286,67],[398,97]]},
+    "proofing-station":{},
+    "proof-receipt":{},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
@@ -355,6 +361,8 @@ const savedInput = {
     readout:guide => guide.worksheet_label + " · " + Object.values(guide.openings).length + " measured openings"},
   "paper-repeat": {source:"paper-ledger", parameter:"paper_finding", label:"Saved mat stock",
     readout:guide => guide.bounds_xyxy.join(", ")},
+  "proof-receipt": {source:"proofing-station", parameter:"proofing_guidance", label:"Saved proofing station",
+    readout:guide => "orange " + guide.mother_normal_angles.orange + "° · blue " + guide.mother_normal_angles.blue + "°"},
 };
 
 function updateSavedOriginalField() {
@@ -621,6 +629,13 @@ click("open-demo",async () => {
   await listSurveys();
   await loadSurvey(survey.id);
   notice("Demo strip ready.");
+});
+click("open-proof-demo",async () => {
+  notice("Opening the transmission proofing sheet…");
+  const survey = await fetchJSON("/api/workspaces/proof-demo",json({}));
+  await listSurveys();
+  await loadSurvey(survey.id);
+  notice("Proofing sheet and re-press frames ready.");
 });
 click("new-survey",() => element("survey-dialog").showModal());
 click("upload-capture",() => element("upload-dialog").showModal());

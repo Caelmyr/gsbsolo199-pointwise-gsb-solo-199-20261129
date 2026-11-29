@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, tab_receipt, mat_stock, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, tab_receipt, mat_stock, mosaic, patch_grid, native_check, objects, optical_quality, proofing, quality, reflectance, registration, render, routes, scale, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -21,6 +21,7 @@ class Operation:
     defaults: dict
     layer: str | None
     unit: str
+    needs_store: bool = False
 
     def public(self):
         return {
@@ -49,6 +50,10 @@ TOOLS = OrderedDict([
                                {"cell_px":14}, "selection", "Lab lightness")),
     ("paper-change", Operation("Paired mat stock change", "Mat stock", 2, 2, "polygon", mat_stock.paper_change,
                                 {"paper_change_limit":.09}, "selection", "linear light difference")),
+    ("proofing-station", Operation("Transmission proofing station", "Mat stock", 1, 1, "none", proofing.proofing_station,
+                                   {"slow_fringe_limit":.8,"grid_step":.25}, "slow_fringe", "stacked transmittance")),
+    ("proof-receipt", Operation("Transmission re-press receipt", "Mat stock", 2, 2, "none", proofing.proof_receipt,
+                                {}, "confirmed", "linear luma", needs_store=True)),
     ("transect", Operation("Cross-boundary profile", "Inspection scan", 1, 1, "line", transects.transect,
                           {"spacing_mm": .012, "half_width_mm": .024, "blue_trace_threshold": .02, "min_change": .019}, "edge", "relative cue")),
     ("boundary-compare", Operation("Compare boundary transects", "Inspection scan", 2, 2, "line", transects.boundary_difference,
@@ -154,7 +159,9 @@ def compute(store, workspace_id, operation, capture_ids, parameters):
     frames = [store.load_frame(handle) for handle in handles]
     options = dict(tool.defaults)
     options.update(mapping(parameters, "Measurement parameters"))
-    if tool.maximum > 2:
+    if tool.needs_store:
+        report, arrays = tool.handler(store, *frames, options)
+    elif tool.maximum > 2:
         report, arrays = tool.handler(frames, options)
     else:
         report, arrays = tool.handler(*frames, options)

@@ -14,6 +14,19 @@ BOUNDS = [70, 53, 406, 224]
 TRAINING_SOURCE = "matfolio-opening-p31-v1"
 TRAINING_LABEL = "P-31 · Paper mat and mounted tab guides"
 
+# Original ink marks on the paper stock card. Four large marks yield two
+# 1.0 mm² wet-test portions each; the small mark yields one.
+INK_MARKS = (
+    ("M1", 100, 172, 9),
+    ("M2", 170, 172, 9),
+    ("M3", 240, 172, 9),
+    ("M4", 310, 172, 9),
+    ("M5", 380, 172, 7),
+)
+INK_COLOUR = (62, 60, 52)
+# Polygon enclosing only the five ink marks, clear of the printed grid dots.
+INK_MARK_SCOPE = [[46, 158], [423, 158], [423, 183], [46, 183]]
+
 
 def sample_mat(index):
     y, x = np.indices((HEIGHT, WIDTH))
@@ -43,6 +56,9 @@ def sample_mat(index):
     if index in (0, 3):
         cx, cy = pixels_for(stamp, grid)
         paper[cy, cx] = (44, 69, 216)
+    if index == 3:
+        for _, cx, cy, radius in INK_MARKS:
+            paper[(x - cx) ** 2 + (y - cy) ** 2 <= radius ** 2] = INK_COLOUR
     result = Image.fromarray(np.rint(paper.clip(0, 255)).astype(np.uint8))
     draw = ImageDraw.Draw(result)
     draw.text((94, 46), "P-31  /  PHOTO MAT", fill=(64, 69, 66))

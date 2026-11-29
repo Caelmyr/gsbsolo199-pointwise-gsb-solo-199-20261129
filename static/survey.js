@@ -290,6 +290,8 @@ function updateFields() {
     "tab-row":"Mark both ends of an original tab sample row.",
     "paper-ledger":"Mark two corners of the original mat stock patch.",
     "paper-repeat":"Choose a saved paper patch or mark another area.",
+    "bleed-work-order":"Draw the polygon around the original ink marks, then list the three initial sheet formulas.",
+    "bleed-receipt":"Mark the first and last read point; four equidistant slots are initial 1-3 and the reserve.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
@@ -304,6 +306,9 @@ function updateFields() {
     "tab-row":{points:[[116,161],[355,161]],row:161},
     "paper-ledger":{points:[[286,67],[398,97]]},
     "paper-repeat":{points:[[286,67],[398,97]]},
+    "bleed-work-order":{points:[[46,158],[423,158],[423,183],[46,183]],
+      initial_sheets:[["1","2"],["1","3"],["4","5"]],sample_area_mm2:1.0},
+    "bleed-receipt":{points:[[60,160],[414,160]],read_radius:3},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
@@ -355,6 +360,9 @@ const savedInput = {
     readout:guide => guide.worksheet_label + " · " + Object.values(guide.openings).length + " measured openings"},
   "paper-repeat": {source:"paper-ledger", parameter:"paper_finding", label:"Saved mat stock",
     readout:guide => guide.bounds_xyxy.join(", ")},
+  "bleed-receipt": {source:"bleed-work-order", parameter:"bleed_order", label:"Saved work order",
+    readout:report => report.statistics.selected_marks + " marks · singles " +
+      report.statistics.identifiable_single_marks + " · pairs " + report.statistics.identifiable_pairs},
 };
 
 function updateSavedOriginalField() {
@@ -365,7 +373,8 @@ function updateSavedOriginalField() {
   element("saved-original-label").textContent = config.label;
   const select = element("saved-original");
   const previous = select.value;
-  const available = state.results.filter(item => item.operation === config.source && item.report.guidance);
+  const available = state.results.filter(item =>
+    item.operation === config.source && (item.report.guidance || item.operation === "bleed-work-order"));
   select.replaceChildren(option("", config.pairOriginal ? "Choose a saved ledger" : "Use the current outline"), ...available.map(item =>
     option(item.id, item.report.captures[0].name + " · " + config.readout(item.report.guidance))
   ));
@@ -380,7 +389,12 @@ function useSavedOriginal(params) {
   const source = state.captures.find(capture => capture.id === item?.captures[0]);
   const guide = item?.report.guidance;
   const current = state.current;
-  if (!source || !guide || guide.grid[0] !== current.height || guide.grid[1] !== current.width
+  if (!source) throw new Error("Choose a saved result with its original input.");
+  if (operation() === "bleed-receipt") {
+    params[config.parameter] = item.report;
+    return source.id;
+  }
+  if (!guide || guide.grid[0] !== current.height || guide.grid[1] !== current.width
       || Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005
       || source.measurement.orientation !== current.measurement.orientation) {
     throw new Error("Choose a repeat on the same detector grid, pixel spacing and orientation.");
@@ -402,7 +416,8 @@ function inputForMeasurement(save) {
     params[input.dataset.parameter] = input.type === "number" ? Number(input.value) : input.value;
   }
   const custom = element("advanced").value.trim();
-  if (custom || ["overlap","classify","scale"].includes(operation())) {
+  const advancedOperations = ["overlap","classify","scale","bleed-work-order","bleed-receipt"];
+  if (custom || advancedOperations.includes(operation())) {
     const advanced = JSON.parse(custom || element("advanced").placeholder);
     if (!advanced || typeof advanced !== "object" || Array.isArray(advanced)) throw new Error("Advanced parameters must be a JSON object.");
     Object.assign(params, advanced);
@@ -488,6 +503,36 @@ function reportData(target, report) {
   }
   target.replaceChildren(...result);
 }
+function bleedStageBanner(report) {
+  if (!report || !report.stage) return null;
+  const banner = make("div", undefined, "bleed-banner " + report.stage);
+  const title = {
+    "retake-initial":"Retake the initial strip photo",
+    "retake-initial-branch":"Retake before choosing a reserve",
+    "await-reserve":"Run the reserve sheet",
+    "initial-only":"Resolved without the reserve",
+    "resolved":"Bleed set uniquely identified",
+    "ambiguous":"Original marks still inseparable",
+    "contradiction":"Strip readings contradict the work order",
+  }[report.stage] || report.stage;
+  banner.append(make("strong", title), make("p", report.decision?.reason || ""));
+  if (report.required_reserve_marks?.length) {
+    banner.append(make("p", "Reserve marks: " + report.required_reserve_marks.join(", ")));
+  }
+  if (report.retake_initial_papers?.length) {
+    banner.append(make("p", "Retake initial paper(s): " + report.retake_initial_papers.join(", ")));
+  }
+  if (report.bleeding_marks) {
+    banner.append(make("p", report.bleeding_marks.length
+      ? "Bleeding original numbers: " + report.bleeding_marks.join(", ")
+      : "No original mark bleeds."));
+  }
+  if (report.remaining_candidates) {
+    banner.append(make("p", "Possible bleed sets: " +
+      report.remaining_candidates.map(set => "{" + set.join(",") + "}").join("  ")));
+  }
+  return banner;
+}
 async function measure(save) {
   const body = inputForMeasurement(save);
   notice(save ? "Saving finding…" : "Measuring…");
@@ -499,6 +544,10 @@ async function measure(save) {
     element("analysis-title").textContent = report.title;
     metrics(element("analysis-stats"), report.statistics);
     reportData(element("analysis-details"), report);
+    const banner = bleedStageBanner(report);
+    const old = document.querySelector(".bleed-banner");
+    if (old) old.remove();
+    if (banner) element("analysis-result").prepend(banner);
     notice(save ? "Finding saved." : "Measurement complete.");
     if (save) {
       await listFindings();
@@ -553,6 +602,10 @@ async function showFinding(id) {
   element("table-choice").replaceChildren(...data.tables.map(table => option(table,itemLabel(table))));
   element("eligible").textContent = data.review.eligibility.reason;
   element("verify-result").disabled = !data.review.eligibility.eligible;
+  const savedBanner = document.querySelector("#saved-detail .bleed-banner");
+  if (savedBanner) savedBanner.remove();
+  const banner = bleedStageBanner(data.report);
+  if (banner) element("saved-stats").prepend(banner);
   element("status-history").replaceChildren(...data.review.history.map(row => make("p",row.status + " · " + row.reviewer + " · " + longDate(row.recorded_at) + (row.note ? " · " + row.note : ""))));
   metrics(element("saved-stats"), data.report.statistics);
   reportData(element("saved-data"), data.report);

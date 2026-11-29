@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import colour, colour_change, cover, contours, inlets, lineaments, tab_receipt, mat_stock, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
+from .bleed_tools import bleed_strip_receipt, bleed_work_order
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -39,6 +40,10 @@ TOOLS = OrderedDict([
                              {}, "selection", "detector code")),
     ("paper-spots", Operation("Native mat stock marks", "Mat stock", 1, 1, "polygon", mat_stock.paper_spots,
                                {"dark_floor":.23,"minimum_pixels":6}, "selection", "linear light")),
+    ("bleed-work-order", Operation("Wet bleed split-sample work order", "Mat stock", 1, 1, "polygon", bleed_work_order,
+                               {"dark_floor":.23,"sample_area_mm2":1.0}, "selection", "original marks")),
+    ("bleed-receipt", Operation("Wet bleed strip receipt", "Mat stock", 1, 1, "line", bleed_strip_receipt,
+                               {"read_radius":3}, "selection", "reading code")),
     ("paper-ledger", Operation("Mat stock ledger", "Mat stock", 1, 1, "line", mat_stock.paper_ledger,
                                 {"paper_light_floor":.48}, "selection", "linear light")),
     ("paper-repeat", Operation("Mat stock repeat", "Mat stock", 1, 1, "line", mat_stock.paper_repeat,

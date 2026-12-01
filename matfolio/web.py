@@ -18,6 +18,7 @@ from .intake import commit_capture_batch, example_manifest, stage_capture_batch
 from .restore import create_restored_survey, receipt
 from .survey_index import GROUPS, REVIEW_OPTIONS, event_timeline, search_saved
 from .operations import TOOLS, compute, known_operation, reproduce
+from .mat_stock import recheck_lamp_change
 from .colour import inspect_point
 from .render import LAYERS, PALETTES, inspection_view, png_bytes, result_image
 from .reviews import change_status, review_directory
@@ -249,6 +250,10 @@ def create_app(data_root=None):
     @app.post("/api/results/<result_id>/review")
     def evidence_review(result_id):
         return jsonify(change_status(store, result_id, payload())), 201
+
+    @app.post("/api/results/<result_id>/lamp-recheck")
+    def lamp_recheck(result_id):
+        return jsonify(recheck_lamp_change(store, store.find_result(result_id), payload())), 201
 
     @app.get("/api/results/<result_id>/table.csv")
     def evidence_table(result_id):

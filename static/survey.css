@@ -124,3 +124,7 @@ dialog label{display:block;margin:9px 0}
 #control-patches{margin:9px 0;display:grid;gap:7px}
 .control-patch-fields{display:grid;gap:5px;grid-template-columns:1fr;min-width:0}
 .control-patch-fields > :is(button,select,input){width:100%}
+#lamp-recheck{padding:12px;background:var(--paper);border:1px solid var(--line);margin:13px 0}
+#lamp-recheck .table-scroll{max-height:220px}
+#lamp-recheck table{font-size:11px}
+#recheck-marks{color:var(--accent);font-variant-numeric:tabular-nums}

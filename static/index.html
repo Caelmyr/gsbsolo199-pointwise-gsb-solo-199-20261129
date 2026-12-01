@@ -86,6 +86,20 @@
             </form>
             <div id="status-history"></div>
           </section>
+          <section id="lamp-recheck" hidden>
+            <h3>Two-point lamp-bias re-check</h3>
+            <p id="lamp-recheck-intro">Both photos share the original grid. Pick each photo in turn from the lists below, click the two original positions on it, then run the check. A position missing from either photo stays pending. The verdict tests every lamp-bias line that fits the retained control strips, not just the order-preview line.</p>
+            <div class="review-form">
+              <label>First photo<select id="recheck-first"></select></label>
+              <label>Second photo<select id="recheck-second"></select></label>
+            </div>
+            <p class="measure-note"><span id="recheck-marks">No positions marked yet. Pick the first photo, click the first position, then the second; repeat while viewing the second photo.</span></p>
+            <div class="review-form">
+              <button id="recheck-clear" type="button">Clear re-check marks</button>
+              <button id="recheck-run" type="button" class="primary">Run re-check</button>
+            </div>
+            <div id="recheck-verdict"></div>
+          </section>
           <div class="downloads">
             <button id="reproduce-result">Reproduce from captures</button>
             <a id="download-plate">Download finding image</a>

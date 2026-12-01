@@ -1,7 +1,7 @@
 "use strict";
 
 const element = id => document.getElementById(id);
-const state = { workspaces: [], captures: [], survey: null, current: null, spots: [], tools: {}, points: [], pixel: null, results: [], active: null, tab: "measure", batch: null };
+const state = { workspaces: [], captures: [], survey: null, current: null, spots: [], tools: {}, points: [], pixel: null, results: [], active: null, tab: "measure", batch: null, recheckMode: false, recheckPoints: {}, recheck: null };
 const labels = {
   minimum_cover:"Required coverage", min_coverage:"Required scale support",
   minimum_support:"Required image support", blue_trace_threshold:"Blue trace-cue threshold",
@@ -17,6 +17,9 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
+  lamp_strips:"Lamp control strips (column, top, bottom, retained)",
+  workspace_xyxy:"Work area [left, top, right, bottom]",
+  recheck_points:"Re-check points",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#1a2632,#315856,#769071,#d2bd83,#fcf0ca)",
@@ -95,6 +98,7 @@ async function loadSurvey(id, selected) {
   state.current = null;
   state.active = null;
   state.spots = [];
+  setRecheckMode(false);
   element("survey-select").value = id;
   element("survey-title").textContent = data.workspace.title;
   element("survey-location").textContent = data.workspace.location || "Local survey";
@@ -194,25 +198,49 @@ function drawOverlay() {
   canvas.height = active.height;
   const context = canvas.getContext("2d");
   context.clearRect(0, 0, canvas.width, canvas.height);
-  if (!state.points.length) return;
-  const coords = state.points;
-  context.strokeStyle = "#ecf4c2";
-  context.fillStyle = "#e9d48d55";
-  context.lineWidth = Math.max(1, canvas.width / 450);
-  context.beginPath();
-  context.moveTo(coords[0][0], coords[0][1]);
-  for (const [x,y] of coords.slice(1)) context.lineTo(x,y);
-  if (op()?.drawing === "polygon" && coords.length >= 3) {
-    context.closePath();
-    context.fill();
-  }
-  context.stroke();
-  for (const [x,y] of coords) {
-    context.fillStyle = "#faeec7";
+  const coords = state.recheckMode ? [] : state.points;
+  if (!coords.length && !state.recheckMode) return;
+  if (!state.recheckMode) {
+    context.strokeStyle = "#ecf4c2";
+    context.fillStyle = "#e9d48d55";
+    context.lineWidth = Math.max(1, canvas.width / 450);
     context.beginPath();
-    context.arc(x,y,Math.max(2,canvas.width / 200),0,2*Math.PI);
-    context.fill();
+    context.moveTo(coords[0][0], coords[0][1]);
+    for (const [x,y] of coords.slice(1)) context.lineTo(x,y);
+    if (op()?.drawing === "polygon" && coords.length >= 3) {
+      context.closePath();
+      context.fill();
+    }
+    context.stroke();
+    for (const [x,y] of coords) {
+      context.fillStyle = "#faeec7";
+      context.beginPath();
+      context.arc(x,y,Math.max(2,canvas.width / 200),0,2*Math.PI);
+      context.fill();
+    }
   }
+  if (state.recheckMode) drawRecheckMarks(context, canvas.width);
+}
+function drawRecheckMarks(context, width) {
+  const radius = Math.max(3, width / 160);
+  const palette = ["#f3a45c", "#8fc7e8"];
+  for (const captureId of Object.keys(state.recheckPoints)) {
+    const isCurrent = captureId === state.current?.id;
+    state.recheckPoints[captureId].forEach((point, index) => {
+      const [x, y] = point;
+      context.strokeStyle = palette[index] || "#f3a45c";
+      context.globalAlpha = isCurrent ? 1 : 0.45;
+      context.lineWidth = Math.max(1.4, width / 320);
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+      context.stroke();
+      context.beginPath();
+      context.moveTo(x - radius - 3, y); context.lineTo(x + radius + 3, y);
+      context.moveTo(x, y - radius - 3); context.lineTo(x, y + radius + 3);
+      context.stroke();
+    });
+  }
+  context.globalAlpha = 1;
 }
 function pointer(event) {
   const bounds = element("overlay").getBoundingClientRect();
@@ -227,6 +255,11 @@ async function pick(event) {
   const mark = pointer(event);
   if (!mark || !item) return;
   state.pixel = mark;
+  if (state.recheckMode) {
+    recordRecheckPoint(item, mark);
+    drawOverlay();
+    return;
+  }
   if (op().drawing !== "none") {
     if ((op().drawing === "pair" && state.points.length === 2) || op().drawing === "point") state.points = [];
     if (state.points.length < 24) state.points.push(mark);
@@ -235,6 +268,16 @@ async function pick(event) {
     drawOverlay();
   }
   await readNativePoint(item,mark);
+}
+function recordRecheckPoint(item, mark) {
+  const points = state.recheckPoints[item.id] || [];
+  if (points.length >= 2) {
+    notice("Two positions are already marked on this photo. Use Clear re-check marks to start over.");
+    return;
+  }
+  points.push(mark);
+  state.recheckPoints[item.id] = points;
+  updateRecheckStatus();
 }
 async function readNativePoint(item,mark) {
   const observed = await fetchJSON(capURL(item.id,"read") + "?" + settings({x:mark[0],y:mark[1]}));
@@ -290,6 +333,7 @@ function updateFields() {
     "tab-row":"Mark both ends of an original tab sample row.",
     "paper-ledger":"Mark two corners of the original mat stock patch.",
     "paper-repeat":"Choose a saved paper patch or mark another area.",
+    "paper-change":"Draw the work area, then add the three control-strip columns and their row spans in Additional parameters.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
@@ -304,6 +348,10 @@ function updateFields() {
     "tab-row":{points:[[116,161],[355,161]],row:161},
     "paper-ledger":{points:[[286,67],[398,97]]},
     "paper-repeat":{points:[[286,67],[398,97]]},
+    "paper-change":{points:[[70,53],[406,53],[406,224],[70,224]],workspace_xyxy:[70,53,406,224],
+      lamp_strips:[{column:100,top:80,bottom:180,retained:true},
+                   {column:230,top:80,bottom:180,retained:true},
+                   {column:360,top:80,bottom:180,retained:true}]},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
@@ -511,6 +559,7 @@ async function measure(save) {
 }
 function showTab(key) {
   state.tab = key;
+  if (key !== "results") setRecheckMode(false);
   for (const tab of tabs) {
     element(tab + "-panel").hidden = tab !== key;
     if (tab === key) element(tab + "-tab").setAttribute("aria-current", "page");
@@ -558,6 +607,7 @@ async function showFinding(id) {
   reportData(element("saved-data"), data.report);
   updateEvidenceLinks();
   paintFindings();
+  setupLampRecheck(data);
 }
 function updateEvidenceLinks() {
   const id = state.active?.id;
@@ -580,6 +630,110 @@ async function review(status) {
   await listFindings();
   await showFinding(data.id);
   notice("Inspection decision saved.");
+}
+const RECHECK_OUTCOMES = {
+  confirmed:["Confirmed: every admissible lamp-bias line leaves both positions darker by at least 17 grey levels.","#2f6b43"],
+  retracted:["Retracted: no admissible lamp-bias line can make both positions reach the 17 grey-level darkening.","#9a3f2d"],
+  undetermined:["Undetermined: admissible lines disagree; keep the finding open pending better control evidence.","#9a7a2d"],
+  pending_capture:["Pending: at least one position is missing from one of the two photos. Retake before deciding.","#7a5a9a"],
+};
+function setupLampRecheck(data) {
+  const panel = element("lamp-recheck");
+  const isLamp = data.operation === "paper-change" && data.params?.lamp_strips;
+  panel.hidden = !isLamp;
+  if (!isLamp) { setRecheckMode(false); return; }
+  const [firstId, secondId] = data.captures;
+  const fill = select => {
+    select.replaceChildren(...data.captures.map(cap => {
+      const capture = state.captures.find(item => item.id === cap.id);
+      return option(cap.id, capture?.measurement.name || cap.name);
+    }));
+  };
+  fill(element("recheck-first")); fill(element("recheck-second"));
+  element("recheck-first").value = firstId;
+  element("recheck-second").value = secondId;
+  state.recheck = data;
+  state.recheckPoints = {};
+  element("recheck-verdict").replaceChildren();
+  updateRecheckStatus();
+  setRecheckMode(true);
+}
+function updateRecheckStatus() {
+  const status = element("recheck-marks");
+  if (!status) return;
+  const firstId = element("recheck-first").value;
+  const secondId = element("recheck-second").value;
+  const describe = id => (state.recheckPoints[id] || []).map((point, i) => `P${i + 1} ${point.join(",")}`).join(" · ") || "none";
+  status.textContent = `First photo: ${describe(firstId)} · Second photo: ${describe(secondId)}`;
+}
+async function setRecheckMode(on) {
+  state.recheckMode = on;
+  element("preview").disabled = on || !state.current;
+  element("save").disabled = on || !state.current;
+  if (on) {
+    state.points = [];
+    element("clear-marks").disabled = true;
+    await selectRecheckCapture(element("recheck-first").value);
+  } else {
+    drawOverlay();
+  }
+}
+async function selectRecheckCapture(id) {
+  const capture = state.captures.find(item => item.id === id);
+  if (capture) await selectCapture(capture);
+}
+async function runLampRecheck() {
+  const data = state.recheck;
+  const firstId = element("recheck-first").value;
+  const secondId = element("recheck-second").value;
+  const firstPoints = state.recheckPoints[firstId] || [];
+  const secondPoints = state.recheckPoints[secondId] || [];
+  if (firstId === secondId) throw new Error("Choose the two different original photos.");
+  if (firstPoints.length !== 2 || secondPoints.length !== 2) {
+    throw new Error("Mark both re-check positions while viewing each of the two photos.");
+  }
+  // The photos share one original grid, so the paired marks must coincide.
+  for (let i = 0; i < 2; i++) {
+    const drift = Math.hypot(firstPoints[i][0] - secondPoints[i][0], firstPoints[i][1] - secondPoints[i][1]);
+    if (drift > 4) {
+      throw new Error(`Re-check position ${i + 1} does not land on the same original location on both photos (drift ${drift.toFixed(1)} px).`);
+    }
+  }
+  const body = {recheck_points: [
+    {x:firstPoints[0][0], y:firstPoints[0][1], radius:2, label:"Position 1"},
+    {x:firstPoints[1][0], y:firstPoints[1][1], radius:2, label:"Position 2"},
+  ]};
+  const verdict = await fetchJSON(resURL(data.id,"lamp-recheck"), json(body));
+  renderRecheckVerdict(verdict);
+}
+function renderRecheckVerdict(verdict) {
+  const target = element("recheck-verdict");
+  target.replaceChildren();
+  const [headline, color] = RECHECK_OUTCOMES[verdict.outcome] || [verdict.outcome, "#333944"];
+  const banner = make("p", headline);
+  banner.style.cssText = `font-weight:650;color:${color};margin:8px 0`;
+  target.append(banner);
+  const table = make("table");
+  const header = make("tr");
+  header.append(make("th","Point"), make("th","Both captured"), make("th","Old grey"), make("th","New grey"),
+                make("th","Raw Δ"), make("th","Min corrected darkening"), make("th","Max corrected darkening"), make("th","Verdict"));
+  table.append(header);
+  for (const point of verdict.points) {
+    const row = make("tr");
+    row.append(make("td", point.label), make("td", point.captured_in_both ? "Yes" : "Missing"),
+               make("td", valueLabel(point.old_grey)), make("td", valueLabel(point.new_grey)),
+               make("td", valueLabel(point.raw_difference)),
+               make("td", valueLabel(point.minimum_corrected_darkening)),
+               make("td", valueLabel(point.maximum_corrected_darkening)),
+               make("td", point.status.replaceAll("_", " ")));
+    table.append(row);
+  }
+  const scroll = make("div", undefined, "table-scroll");
+  scroll.append(table);
+  target.append(scroll, make("p", verdict.legend));
+  if (verdict.adopted_line) {
+    target.append(make("p", `Adopted preview line: intercept ${verdict.adopted_line.intercept} grey, slope ${verdict.adopted_line.slope} per column (not the sole evidence).`));
+  }
 }
 async function saveBundle() {
   if (!state.survey) return;
@@ -608,7 +762,7 @@ on("overlay","pointermove",ev => {
 });
 on("overlay","click",ev => pick(ev).catch(err));
 on("capture-image","load",drawOverlay);
-on("operation","change",() => {resetMarks(); updateFields();});
+on("operation","change",() => {setRecheckMode(false); resetMarks(); updateFields();});
 on("survey-select","change",ev => {if (ev.target.value) loadSurvey(ev.target.value).catch(err);});
 on("view-style","change",() => paintView().catch(err));
 on("palette","change",() => paintView().catch(err));
@@ -630,6 +784,14 @@ for (const button of document.querySelectorAll("[data-close]")) button.addEventL
 click("preview",() => measure(false));
 click("save",() => measure(true));
 click("retake-result",() => review("retake"));
+on("recheck-first","change",() => selectRecheckCapture(element("recheck-first").value).catch(err));
+on("recheck-second","change",() => selectRecheckCapture(element("recheck-second").value).catch(err));
+click("recheck-clear",() => {
+  state.recheckPoints = {};
+  updateRecheckStatus();
+  drawOverlay();
+});
+click("recheck-run",runLampRecheck);
 click("reproduce-result",async () => {
   if (!state.active) return;
   const data = await fetchJSON(resURL(state.active.id,"reproduce"),json({}));

@@ -48,7 +48,7 @@ TOOLS = OrderedDict([
     ("paper-cells", Operation("Native mat stock color cells", "Mat stock", 1, 1, "polygon", mat_stock.paper_cells,
                                {"cell_px":14}, "selection", "Lab lightness")),
     ("paper-change", Operation("Paired mat stock change", "Mat stock", 2, 2, "polygon", mat_stock.paper_change,
-                                {"paper_change_limit":.09}, "selection", "linear light difference")),
+                                {"paper_change_limit":.09}, "selection", "linear light or 8-bit grey-level difference")),
     ("transect", Operation("Cross-boundary profile", "Inspection scan", 1, 1, "line", transects.transect,
                           {"spacing_mm": .012, "half_width_mm": .024, "blue_trace_threshold": .02, "min_change": .019}, "edge", "relative cue")),
     ("boundary-compare", Operation("Compare boundary transects", "Inspection scan", 2, 2, "line", transects.boundary_difference,
